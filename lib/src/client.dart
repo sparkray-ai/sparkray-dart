@@ -80,9 +80,9 @@ final class SparkRayClient {
     final payload = <String, Object?>{
       'model': model,
       'messages': messages.map((m) => m.toJson()).toList(growable: false),
-      if (temperature != null) 'temperature': temperature,
-      if (maxTokens != null) 'max_tokens': maxTokens,
-      if (stream != null) 'stream': stream,
+      'temperature': ?temperature,
+      'max_tokens': ?maxTokens,
+      'stream': ?stream,
       ...?extra,
     };
     final json = await _requestJson(
@@ -143,7 +143,7 @@ final class SparkRayClient {
     final payload = <String, Object?>{
       'model': model,
       'input': input,
-      if (expectedCost != null) 'expectedCost': expectedCost,
+      'expectedCost': ?expectedCost,
     };
     final json = await _requestJson(
       'POST',

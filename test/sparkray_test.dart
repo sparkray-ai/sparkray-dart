@@ -199,7 +199,7 @@ void main() {
       ]);
     });
 
-    test('chatCompletions sends payload and parses choices and usage', () async {
+    test('chatCompletions sends payload and parses response', () async {
       final mock = MockClient((request) async {
         expect(request.method, 'POST');
         expect(request.url.path, '/v1/chat/completions');
@@ -253,10 +253,7 @@ void main() {
         expect(request.url.path, '/api/v1/jobs/quote');
         return http.Response(
           jsonEncode(<String, Object?>{
-            'data': <String, Object?>{
-              'amountUsd': '0.04',
-              'currency': 'USD',
-            },
+            'data': <String, Object?>{'amountUsd': '0.04', 'currency': 'USD'},
           }),
           200,
         );
@@ -290,7 +287,8 @@ void main() {
 
     test('createTask sets UUID Idempotency-Key and expectedCost', () async {
       final uuidRegex = RegExp(
-        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
+        r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-'
+        r'[89ab][0-9a-f]{3}-[0-9a-f]{12}$',
       );
       String? capturedKey;
 
@@ -323,17 +321,12 @@ void main() {
       expect(task.idempotencyKey, capturedKey);
     });
 
-    test('createGuardedTask aborts before POST /v1/tasks over budget', () async {
+    test('createGuardedTask aborts over budget before POST', () async {
       var taskCalls = 0;
       final mock = MockClient((request) async {
         if (request.url.path == '/api/v1/jobs/quote') {
-          return http.Response(
-            jsonEncode(<String, Object?>{
-              'amountUsd': '0.12',
-              'currency': 'USD',
-            }),
-            200,
-          );
+          final body = jsonEncode({'amountUsd': '0.12', 'currency': 'USD'});
+          return http.Response(body, 200);
         }
         taskCalls++;
         return http.Response('{}', 200);
@@ -353,13 +346,8 @@ void main() {
     test('createGuardedTask submits with quoted expectedCost', () async {
       final mock = MockClient((request) async {
         if (request.url.path == '/api/v1/jobs/quote') {
-          return http.Response(
-            jsonEncode(<String, Object?>{
-              'amountUsd': '0.03',
-              'currency': 'USD',
-            }),
-            200,
-          );
+          final body = jsonEncode({'amountUsd': '0.03', 'currency': 'USD'});
+          return http.Response(body, 200);
         }
         expect(request.url.path, '/v1/tasks');
         expect(request.headers['Idempotency-Key'], 'custom-key-1');
@@ -387,7 +375,7 @@ void main() {
       expect(result.task.idempotencyKey, 'custom-key-1');
     });
 
-    test('waitForTask polls until succeeded, handles failure & timeout', () async {
+    test('waitForTask handles polling, failure, and timeout', () async {
       var pollCount = 0;
       final successClient = SparkRayClient(
         apiKey: 'sk-sr-test',

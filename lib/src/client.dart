@@ -254,8 +254,8 @@ final class SparkRayClient {
     final parsed = _parseJsonSafe(response.body);
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final message = _extractErrorMessage(parsed, response.body) ??
-          'HTTP ${response.statusCode}';
+      final fallback = 'HTTP ${response.statusCode}';
+      final message = _extractErrorMessage(parsed, response.body) ?? fallback;
       throw SparkRayApiException(
         message,
         statusCode: response.statusCode,
@@ -318,12 +318,19 @@ final class SparkRayClient {
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
-    String hex(int start, int end) => bytes
-        .sublist(start, end)
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
+    String hex(int start, int end) {
+      final buf = StringBuffer();
+      for (var i = start; i < end; i++) {
+        buf.write(bytes[i].toRadixString(16).padLeft(2, '0'));
+      }
+      return buf.toString();
+    }
 
-    return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-'
-        '${hex(10, 16)}';
+    final a = hex(0, 4);
+    final b = hex(4, 6);
+    final c = hex(6, 8);
+    final d = hex(8, 10);
+    final e = hex(10, 16);
+    return '$a-$b-$c-$d-$e';
   }
 }

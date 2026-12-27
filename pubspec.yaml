@@ -1,0 +1,25 @@
+name: sparkray
+description: >-
+  Official Dart and Flutter SDK for SparkRay — unified multimodal AI API for
+  chat, image, video, and audio with direct USD pay-as-you-go metering.
+version: 0.1.0
+homepage: https://sparkray.ai
+documentation: https://sparkray.ai/docs
+repository: https://github.com/sparkray-ai/sparkray-dart
+issue_tracker: https://github.com/sparkray-ai/sparkray-dart/issues
+topics:
+  - ai
+  - openai
+  - multimodal
+  - api
+  - sdk
+
+environment:
+  sdk: ^3.8.0
+
+dependencies:
+  http: ^1.2.0
+
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.0

@@ -1,0 +1,54 @@
+name: Publish to pub.dev
+
+# Automated publishing to pub.dev via GitHub Actions OIDC (no long-lived secrets).
+# Enable GitHub Actions publishing under the package Admin tab on pub.dev for
+# repository `sparkray-ai/sparkray-dart` with tag pattern `v{{version}}`.
+on:
+  push:
+    tags:
+      - "v[0-9]*.[0-9]*.[0-9]*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify and publish to pub.dev
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Dart SDK
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91  # v1.9.0
+        with:
+          sdk: stable
+
+      - name: Install dependencies
+        run: dart pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed .
+
+      - name: Static analysis
+        run: dart analyze --fatal-infos
+
+      - name: Run unit tests
+        run: dart test
+
+      - name: Dry-run package validation
+        run: dart pub publish --dry-run
+
+      - name: Publish to pub.dev via OIDC
+        run: dart pub publish --force

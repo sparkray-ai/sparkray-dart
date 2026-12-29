@@ -63,7 +63,7 @@ final class SparkRayClient {
 
   /// Fetches metadata for a single model (`GET /v1/models/{modelId}`).
   Future<ModelInfo> getModel(String modelId) async {
-    final encoded = Uri.encodeComponent(modelId);
+    final encoded = _pathSegment(modelId);
     final json = await _requestJson('GET', '/v1/models/$encoded');
     return ModelInfo.fromJson(json);
   }
@@ -114,6 +114,7 @@ final class SparkRayClient {
     final raw = await _requestJson(
       'POST',
       '/api/v1/jobs/quote',
+      jobEnvelope: true,
       body: <String, Object?>{'model': model, 'input': input},
     );
     final data = raw['data'];
@@ -182,7 +183,7 @@ final class SparkRayClient {
   /// Fetches the current status and outputs of a task
   /// (`GET /v1/tasks/{taskId}`).
   Future<TaskRecord> getTask(String taskId) async {
-    final encoded = Uri.encodeComponent(taskId);
+    final encoded = _pathSegment(taskId);
     final json = await _requestJson('GET', '/v1/tasks/$encoded');
     return TaskRecord.fromJson(json);
   }
@@ -199,12 +200,19 @@ final class SparkRayClient {
   }) async {
     final stopwatch = Stopwatch()..start();
     while (true) {
-      final record = await getTask(taskId);
+      final budget = timeout - stopwatch.elapsed;
+      if (budget <= Duration.zero) {
+        throw SparkRayTimeoutException(taskId);
+      }
+      final record = await getTask(taskId).timeout(
+        budget,
+        onTimeout: () => throw SparkRayTimeoutException(taskId),
+      );
       if (record.isTerminal) {
         if (record.state.toLowerCase() == 'failed') {
           throw SparkRayTaskFailedException(
             record.taskId.isEmpty ? taskId : record.taskId,
-            record.error?.message ?? 'Task failed',
+            _redact(record.error?.message ?? 'Task failed'),
             record: record,
           );
         }
@@ -230,10 +238,13 @@ final class SparkRayClient {
     }
   }
 
+  String _redact(String value) => value.replaceAll(_apiKey, '[redacted]');
+
   Future<Map<String, Object?>> _requestJson(
     String method,
     String path, {
     Map<String, Object?>? body,
+    bool jobEnvelope = false,
     Map<String, String> extraHeaders = const <String, String>{},
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
@@ -248,16 +259,28 @@ final class SparkRayClient {
       request.body = jsonEncode(body);
     }
 
-    final streamed = await _httpClient.send(request).timeout(timeout);
-    final response = await http.Response.fromStream(streamed).timeout(timeout);
-    final requestId = response.headers['x-request-id'];
+    final response = await _httpClient
+        .send(request)
+        .then(http.Response.fromStream)
+        .timeout(timeout);
+    late final headers = response.headers.map(
+      (key, value) => MapEntry(key.toLowerCase(), value),
+    );
+    late final requestId =
+        headers['x-sparkray-request-id'] ?? headers['x-request-id'];
     final parsed = _parseJsonSafe(response.body);
 
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final fallback = 'HTTP ${response.statusCode}';
-      final message = _extractErrorMessage(parsed, response.body) ?? fallback;
+    final jobFailed =
+        jobEnvelope &&
+        parsed is Map<String, Object?> &&
+        parsed.containsKey('code') &&
+        parsed['code'].toString() != '200';
+    if (response.statusCode < 200 || response.statusCode >= 300 || jobFailed) {
+      final fallback = jobFailed
+          ? 'Quote request failed'
+          : 'HTTP ${response.statusCode}';
       throw SparkRayApiException(
-        message,
+        _redact(_extractErrorMessage(parsed) ?? fallback),
         statusCode: response.statusCode,
         requestId: requestId,
         body: parsed,
@@ -273,6 +296,15 @@ final class SparkRayClient {
       requestId: requestId,
       body: parsed,
     );
+  }
+
+  static String _pathSegment(String id) {
+    if (id.trim().isEmpty || id == '.' || id == '..') {
+      throw const SparkRayConfigurationException(
+        'Expected a non-empty path segment.',
+      );
+    }
+    return Uri.encodeComponent(id);
   }
 
   static String _normalizeBaseUrl(Uri uri) {
@@ -296,20 +328,15 @@ final class SparkRayClient {
     }
   }
 
-  static String? _extractErrorMessage(Object? parsed, String fallback) {
-    if (parsed is Map<String, Object?>) {
-      final err = parsed['error'];
-      if (err is Map<String, Object?> && err['message'] is String) {
-        final text = (err['message']! as String).trim();
-        if (text.isNotEmpty) return text;
-      }
-      if (parsed['message'] is String) {
-        final text = (parsed['message']! as String).trim();
-        if (text.isNotEmpty) return text;
-      }
+  static String? _extractErrorMessage(Object? parsed) {
+    // Never use raw gateway pages as exception text.
+    if (parsed is! Map<String, Object?>) return null;
+    final error = parsed['error'];
+    final detail = error is Map<String, Object?> ? error['message'] : error;
+    for (final field in [detail, parsed['message'], parsed['msg']]) {
+      if (field is String && field.trim().isNotEmpty) return field.trim();
     }
-    final text = fallback.trim();
-    return text.isEmpty ? null : text;
+    return null;
   }
 
   static String _generateUuidV4() {
